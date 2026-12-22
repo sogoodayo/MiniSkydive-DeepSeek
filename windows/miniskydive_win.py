@@ -158,7 +158,7 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "conversation_pick_text": "Choose text color",
         "conversation_pick_bg": "Choose background color",
         "conversation_pick_stroke": "Choose outline color",
-        "conversation_hint": "Appearance options apply to the separate dialog. Selecting Separate dialog shows a draggable sample; drag the bottom-right corner to resize, and click × to hide it.",
+        "conversation_hint": "Appearance options apply to the separate dialog. Selecting Separate dialog shows a draggable sample; hover over the dialog to reveal the drag, close, and resize icons.",
         "conversation_placeholder": "Conversation will appear here.",
         "conversation_preview_text": "Separate dialog",
         "offline_notice": "⚠ Local runtime is offline ({base}). Settings will be saved locally until backend starts.",
@@ -224,7 +224,7 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "conversation_pick_text": "选择文字颜色",
         "conversation_pick_bg": "选择背景颜色",
         "conversation_pick_stroke": "选择描边颜色",
-        "conversation_hint": "外观选项作用于独立对话框。选择“独立对话框”会显示可拖动的示例；拖拽右下角调整大小，点 × 可隐藏。",
+        "conversation_hint": "外观选项作用于独立对话框。选择“独立对话框”会显示可拖动的示例；鼠标移到对话框上会显示拖拽、关闭和缩放图标。",
         "conversation_placeholder": "对话内容会显示在这里。",
         "conversation_preview_text": "独立对话框",
         "offline_notice": "⚠ 本地服务未连接（{base}）。设置会先保存在本地，等服务启动后生效。",
@@ -548,6 +548,7 @@ class MiniSkydiveWindowsClient:
         self._conv_geometry: list[int] | None = None
         self._conv_drag: dict[str, Any] | None = None
         self._conv_visible = False
+        self._conv_hovered = False
         self._conv_saved_geometry: tuple[int, int, int, int] | None = None
         self.executor = WindowsExecutor(coord_space="pixel")
 
@@ -794,6 +795,7 @@ class MiniSkydiveWindowsClient:
             return
         self._conv_call("withdraw")
         self._conv_visible = False
+        self._conv_hovered = False
 
     def _ensure_conversation_window(self) -> None:
         if self._conv_window is not None:
@@ -854,6 +856,7 @@ class MiniSkydiveWindowsClient:
         self._conv_canvas = canvas
         self._conv_geometry = [x, y, w, h]
         self._conv_visible = True
+        self._conv_hovered = False
         self._conv_saved_geometry = (x, y, w, h)
 
     def _show_conversation_dialog(self, text: str, *, autofit: bool = True, force: bool = False) -> None:
@@ -867,6 +870,29 @@ class MiniSkydiveWindowsClient:
         self._conv_call("deiconify")
         self._conv_call("lift")
         self._draw_conversation_dialog(autofit=autofit)
+        self._update_conversation_hover()
+
+    def _conv_pointer_inside(self) -> bool:
+        if self._conv_geometry is None:
+            return False
+        pointer = getattr(self.root, "winfo_pointerxy", None)
+        if not callable(pointer):
+            return False
+        try:
+            px, py = pointer()
+            px, py = int(px), int(py)
+        except Exception:
+            return False
+        x, y, w, h = self._conv_geometry
+        return x <= px < x + w and y <= py < y + h
+
+    def _update_conversation_hover(self, *, force: bool = False) -> None:
+        if self._conv_window is None or self._conv_geometry is None:
+            return
+        want = bool(self._conv_visible) and (self._conv_pointer_inside() or self._conv_drag is not None)
+        if want != self._conv_hovered or force:
+            self._conv_hovered = want
+            self._draw_conversation_dialog(autofit=False)
 
     def _set_conv_cursor(self, cursor: str) -> None:
         canvas = self._conv_canvas
@@ -1007,6 +1033,7 @@ class MiniSkydiveWindowsClient:
             return
         self._conv_drag = None
         self._save_conv_geometry()
+        self._update_conversation_hover(force=True)
 
     def _save_conv_geometry(self) -> None:
         if self._conv_geometry is None:
@@ -1053,12 +1080,13 @@ class MiniSkydiveWindowsClient:
         pad = self._sp(12)
         header_h = self._sp(34)
         icon_font = ("Segoe UI Symbol", 11, "bold")
+        show_handles = bool(self._conv_hovered or self._conv_drag is not None)
         if not transparent:
             try:
                 canvas.create_rectangle(0, 0, w - 1, h - 1, outline="#334155", width=1)
             except Exception:
                 pass
-        else:
+        elif show_handles:
             # A color-keyed transparent window is click-through in its transparent
             # pixels. Keep small opaque patches behind the grip, close and resize
             # controls so those affordances remain visible and usable.
@@ -1075,12 +1103,13 @@ class MiniSkydiveWindowsClient:
                     canvas.create_rectangle(x0, y0, x1, y1, fill=patch_fill, outline=patch_edge, width=1)
             except Exception:
                 pass
-        try:
-            canvas.create_text(pad, self._sp(8), text="⠿", anchor="nw", fill=icon_color, font=icon_font)
-            canvas.create_text(w - pad, self._sp(8), text="✕", anchor="ne", fill=icon_color, font=("Segoe UI", 11, "bold"))
-            canvas.create_text(w - pad, h - self._sp(8), text="◢", anchor="se", fill=icon_color, font=("Segoe UI Symbol", 9, "bold"))
-        except Exception:
-            pass
+        if show_handles:
+            try:
+                canvas.create_text(pad, self._sp(8), text="⠿", anchor="nw", fill=icon_color, font=icon_font)
+                canvas.create_text(w - pad, self._sp(8), text="✕", anchor="ne", fill=icon_color, font=("Segoe UI", 11, "bold"))
+                canvas.create_text(w - pad, h - self._sp(8), text="◢", anchor="se", fill=icon_color, font=("Segoe UI Symbol", 9, "bold"))
+            except Exception:
+                pass
         top = header_h + self._sp(4)
         wrap = max(self._sp(60), w - pad * 2)
         font = ("Segoe UI", int(self.conversation_font_size))
@@ -2024,6 +2053,8 @@ class MiniSkydiveWindowsClient:
             self._refresh_overlay_platform_mask()
 
         if not self.stop_flag.is_set():
+            if self._conv_window is not None:
+                self._update_conversation_hover()
             self.root.after(40, self._ui_tick)
 
     def _hydrate_saved_settings_to_backend(self) -> None:

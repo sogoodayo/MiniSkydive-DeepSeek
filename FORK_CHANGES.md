@@ -94,6 +94,9 @@ Imported from the Gitee iteration commit `4a3cc1a` and synced to GitHub only:
   either display mode; they appear only in the chosen main-bar reply row or the separate
   dialog. Transcripts (microphone captions), ink labels and the other overlay features
   remain unchanged.
+- The separate dialog's corner controls (drag/close/resize) and their transparent-mode
+  opaque hit patches are hidden until the pointer is over the dialog (or an active drag is
+  in progress), then shown on hover; the dialog text itself remains visible.
 - The settings dialog is now built and measured while withdrawn and shown once fully laid
   out. This removes the repeated visible reflow/Tk layout passes on open and substantially
   reduces the perceived opening lag (about 1.0–1.5 s down to roughly 0.35–0.55 s on the

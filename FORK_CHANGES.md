@@ -68,6 +68,12 @@ Imported from the Gitee iteration commit `4a3cc1a` and synced to GitHub only:
 - `src/skydive_agent/actions/windows_executor.py` — explicit Win32 ctypes prototypes so 64-bit
   HANDLEs are not truncated during process-integrity/UIPI detection.
 
+## Windows drag handle (2026-12-22)
+
+- `windows/miniskydive_win.py` — added a dedicated drag-handle area at the left of the main
+  floating bar, marked with a grip icon (`⠿`) and a move cursor. Dragging the handle moves the
+  bar; hovering highlights it. The existing dot/status/bar drag areas remain available.
+
 ## Not included / local-only
 
 - `.env.local` (contains the maintainer's API key), `runs/`, `.venv/`, local logs and cache

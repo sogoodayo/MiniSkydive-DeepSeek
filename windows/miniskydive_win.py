@@ -1,4 +1,4 @@
-# Modified in the MiniSkydive-DeepSeek fork on 2026-12-21 (localized UI, language selector, persistent text replies) and 2026-12-22 (capture-visible overlay setting).
+# Modified in the MiniSkydive-DeepSeek fork on 2026-12-21 (localized UI, language selector, persistent text replies), 2026-12-22 (capture-visible overlay setting, dedicated drag handle).
 """MiniSkydive Native Windows 10/11 Floating Companion & Click-Through Ink Overlay.
 
 Zero Electron / zero heavy Qt dependency — runs directly on standard Python (`tkinter` + Win32 `ctypes` + `websockets` + `sounddevice`):
@@ -549,6 +549,23 @@ class MiniSkydiveWindowsClient:
         row.pack(fill="x", expand=False)
         self.top_row = row
 
+        # Dedicated drag area with a grip icon at the left of the main bar.
+        self.drag_handle = tk.Label(
+            row,
+            text="⠿",
+            fg="#94A3B8",
+            bg="#1B2335",
+            cursor="fleur",
+            font=("Segoe UI Symbol", 11, "bold"),
+            padx=sp(8),
+            pady=sp(4),
+        )
+        self.drag_handle.pack(side="left", padx=(sp(6), sp(2)), pady=sp(7))
+        self.drag_handle.bind("<ButtonPress-1>", self._on_drag_start)
+        self.drag_handle.bind("<B1-Motion>", self._on_drag_move)
+        self.drag_handle.bind("<Enter>", self._on_drag_handle_enter)
+        self.drag_handle.bind("<Leave>", self._on_drag_handle_leave)
+
         self.dot_lbl = tk.Label(row, text="●", fg="#34D399", bg="#111622", font=("Segoe UI", 12, "bold"))
         self.dot_lbl.pack(side="left", padx=(sp(12), sp(4)))
         self.dot_lbl.bind("<ButtonPress-1>", self._on_drag_start)
@@ -560,7 +577,7 @@ class MiniSkydiveWindowsClient:
         self.state_lbl.bind("<B1-Motion>", self._on_drag_move)
 
         # Pack right-side controls outside-in so left-to-right visual order is:
-        #   [● LISTENING] [entry] [■ Stop] [🎙 Mic ON] [⚙] [✕]
+        #   [⠿] [● LISTENING] [entry] [■ Stop] [🎙 Mic ON] [⚙] [✕]
         self.clear_btn = tk.Button(
             row,
             text="✕",
@@ -700,6 +717,12 @@ class MiniSkydiveWindowsClient:
         nx = event.x_root - self._drag_origin[0]
         ny = event.y_root - self._drag_origin[1]
         self.root.geometry(f"+{nx}+{ny}")
+
+    def _on_drag_handle_enter(self, _event: Any = None) -> None:
+        self.drag_handle.configure(fg="#F8FAFC", bg="#334155")
+
+    def _on_drag_handle_leave(self, _event: Any = None) -> None:
+        self.drag_handle.configure(fg="#94A3B8", bg="#1B2335")
 
     def _post_net(self, kind: str, payload: Any) -> None:
         if self.net_loop and self.out_queue and not self.net_loop.is_closed():

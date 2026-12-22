@@ -1,3 +1,4 @@
+# Modified in the MiniSkydive-DeepSeek fork on 2026-12-22: explicit 64-bit Win32 ctypes prototypes.
 """Native Windows 10/11 executor (`WindowsExecutor`) and GDI/MSS screen capture.
 
 Zero mandatory extra C extensions beyond standard Python `ctypes` (`user32`, `gdi32`, `shcore`) + `Pillow`:
@@ -296,6 +297,20 @@ def _read_token_integrity_and_uiaccess(token_handle: int) -> tuple[int | None, b
     if advapi32 is None or kernel32 is None or not hasattr(advapi32, "GetTokenInformation"):
         return (None, False, 0)
 
+    # Explicit prototypes: ctypes otherwise assumes 32-bit int handles, truncating
+    # 64-bit HANDLE values and making GetSidSubAuthorityCount overflow.
+    try:
+        advapi32.GetTokenInformation.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)
+        ]
+        advapi32.GetTokenInformation.restype = ctypes.c_int
+        advapi32.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
+        advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+        advapi32.GetSidSubAuthority.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        advapi32.GetSidSubAuthority.restype = ctypes.POINTER(ctypes.c_uint32)
+    except Exception:
+        pass
+
     rid: int | None = None
     uiaccess = False
     needed = ctypes.c_uint32(0)
@@ -342,6 +357,22 @@ def get_process_integrity_info(pid: int | None = None) -> tuple[int | None, bool
         return (None, False, 0, "")
     if not all(hasattr(kernel32, fn) for fn in ("OpenProcess", "CloseHandle", "GetCurrentProcess")) or not hasattr(advapi32, "OpenProcessToken"):
         return (None, False, 0, "")
+
+    # Explicit prototypes so 64-bit HANDLEs are not truncated to 32-bit ints.
+    try:
+        kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle.restype = ctypes.c_int
+        kernel32.QueryFullProcessImageNameW.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint32, ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_uint32)
+        ]
+        kernel32.QueryFullProcessImageNameW.restype = ctypes.c_int
+        advapi32.OpenProcessToken.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)]
+        advapi32.OpenProcessToken.restype = ctypes.c_int
+    except Exception:
+        pass
 
     close_proc = False
     if pid is None:

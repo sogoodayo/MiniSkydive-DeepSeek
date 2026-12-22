@@ -1,4 +1,4 @@
-# Modified in the MiniSkydive-DeepSeek fork on 2026-12-21: live reply-language switching.
+# Modified in the MiniSkydive-DeepSeek fork on 2026-12-21 (live reply-language switching) and 2026-12-22 (error reporting).
 """7x24 always-on streaming runtime with:
 a) No-CoT fast streaming model -> actions execute IMMEDIATELY line-by-line while tokens are still streaming.
 b) Post-action low-thinking model -> strict JSON deciding `task_completed`, `should_continue`, and `next_action_plan`.
@@ -1830,13 +1830,16 @@ class SkyDiveRuntime:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            await self._emit("error", message=str(exc), goal=goal, step=step)
+            # Some exceptions (e.g. httpx.ReadTimeout) carry an empty message; always
+            # surface the exception type so the UI does not just say "Unknown error".
+            err_text = str(exc).strip() or type(exc).__name__
+            await self._emit("error", message=err_text, goal=goal, step=step)
             if acted_any:
                 await self._emit("task.completed", status="error", goal=goal, total_steps=step)
             return {
                 "status": "error",
                 "goal": goal,
-                "error": str(exc),
+                "error": err_text,
                 "history_file": str(self.history.history_path),
                 "steps": all_steps,
                 "context": self.memory.stats(),

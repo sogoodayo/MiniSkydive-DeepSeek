@@ -1,4 +1,4 @@
-# Modified in the MiniSkydive-DeepSeek fork on 2026-12-21: localized UI, language selector, and persistent text replies.
+# Modified in the MiniSkydive-DeepSeek fork on 2026-12-21 (localized UI, language selector, persistent text replies) and 2026-12-22 (capture-visible overlay setting).
 """MiniSkydive Native Windows 10/11 Floating Companion & Click-Through Ink Overlay.
 
 Zero Electron / zero heavy Qt dependency — runs directly on standard Python (`tkinter` + Win32 `ctypes` + `websockets` + `sounddevice`):
@@ -137,6 +137,9 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "language": "Language (interface & replies)",
         "cursor_on": "↖ Virtual AI Cursor ON",
         "cursor_off": "Virtual Cursor OFF",
+        "overlay_capture": "Streaming / Screen Recording",
+        "overlay_capture_on": "Show captions, ink & AI cursor in capture",
+        "overlay_capture_off": "Hide overlay from capture (default)",
         "offline_notice": "⚠ Local runtime is offline ({base}). Settings will be saved locally until backend starts.",
         "open_mirror": "Open Web Mirror",
         "restart_admin": "🛡 Restart as Admin",
@@ -179,6 +182,9 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "language": "语言（界面与回复）",
         "cursor_on": "↖ 虚拟 AI 光标 开",
         "cursor_off": "虚拟光标 关",
+        "overlay_capture": "直播 / 录屏显示",
+        "overlay_capture_on": "在直播/录屏中显示对话字幕、画笔和 AI 光标",
+        "overlay_capture_off": "不显示叠加层（默认，避免模型看到自身字幕）",
         "offline_notice": "⚠ 本地服务未连接（{base}）。设置会先保存在本地，等服务启动后生效。",
         "open_mirror": "打开网页控制台",
         "restart_admin": "🛡 以管理员身份重启",
@@ -294,8 +300,12 @@ def _resolve_hex_color(name: str | None, default: str = "#FF685C") -> str:
     return INK_PALETTE.get(s.lower(), default)
 
 
-def _make_win32_click_through(hwnd: int) -> None:
-    """Apply `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` + colorkey + capture exclusion."""
+def _make_win32_click_through(hwnd: int, *, exclude_from_capture: bool = True) -> None:
+    """Apply `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` + colorkey.
+
+    When ``exclude_from_capture`` is False the overlay is shown in screen captures
+    (streaming / recording) instead of being excluded via WDA_EXCLUDEFROMCAPTURE.
+    """
     if sys.platform != "win32" or not hwnd:
         return
     GWL_EXSTYLE = -20
@@ -304,6 +314,7 @@ def _make_win32_click_through(hwnd: int) -> None:
     WS_EX_TOOLWINDOW = 0x00000080
     WS_EX_NOACTIVATE = 0x08000000
     LWA_COLORKEY = 0x00000001
+    WDA_NONE = 0x00000000
     WDA_EXCLUDEFROMCAPTURE = 0x00000011
     user32 = ctypes.windll.user32  # type: ignore[attr-defined]
     style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
@@ -319,9 +330,10 @@ def _make_win32_click_through(hwnd: int) -> None:
         except Exception:
             pass
     # Exclude HUD ink & Virtual AI Cursor from screen capture on Win10 2004+ / Win11 so VLM never sees its own cursor badge
+    # (unless stream/recording mode is enabled, in which case the overlay stays visible to capture tools).
     if hasattr(user32, "SetWindowDisplayAffinity"):
         try:
-            user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
+            user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE if exclude_from_capture else WDA_NONE)
         except Exception:
             pass
 
@@ -438,6 +450,8 @@ class MiniSkydiveWindowsClient:
         self.owns_backend = bool(owns_backend)
         saved_init = _load_saved_win_settings()
         self.virtual_cursor_enabled = bool(saved_init.get("virtual_cursor", virtual_cursor))
+        env_overlay_capture = os.environ.get("SKYDIVE_OVERLAY_CAPTURE", "").strip().lower() in {"1", "true", "yes", "on"}
+        self.overlay_capture_visible = bool(saved_init.get("overlay_capture_visible", env_overlay_capture))
         saved_ui_lang = saved_init.get("ui_language") or saved_init.get("reply_language") or "en"
         self.ui_language = _normalize_ui_language(saved_ui_lang)
         self.session_id: str = ""
@@ -651,7 +665,7 @@ class MiniSkydiveWindowsClient:
             return
         if sys.platform == "win32":
             hwnd = ctypes.windll.user32.GetParent(ov.winfo_id()) or ov.winfo_id()  # type: ignore[attr-defined]
-            _make_win32_click_through(hwnd)
+            _make_win32_click_through(hwnd, exclude_from_capture=not self.overlay_capture_visible)
         elif ov.winfo_id():
             find_all = getattr(self.canvas, "find_all", None)
             bboxes: list[tuple[int, int, int, int]] = []
@@ -933,6 +947,16 @@ class MiniSkydiveWindowsClient:
         tk.Radiobutton(vcur_row, text=t("cursor_on"), variable=vcur_var, value="1", bg="#111622", fg="#38BDF8", selectcolor="#1E293B").pack(side="left")
         tk.Radiobutton(vcur_row, text=t("cursor_off"), variable=vcur_var, value="0", bg="#111622", fg="#94A3B8", selectcolor="#1E293B").pack(side="left", padx=12)
 
+        # Streaming / recording visibility: the full-screen caption overlay is hidden from
+        # screen-capture APIs by default (so the VLM never sees its own captions). Enable
+        # this to let OBS / Bilibili LiveHime display capture include the dialogue captions.
+        oc_var = tk.StringVar(value="1" if self.overlay_capture_visible else "0")
+        tk.Label(win, text=t("overlay_capture"), fg="#94A3B8", bg="#111622", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x", padx=sp(18), pady=(sp(10), sp(2)))
+        oc_row = tk.Frame(win, bg="#111622")
+        oc_row.pack(fill="x", padx=sp(18))
+        tk.Radiobutton(oc_row, text=t("overlay_capture_on"), variable=oc_var, value="1", bg="#111622", fg="#38BDF8", selectcolor="#1E293B").pack(side="left")
+        tk.Radiobutton(oc_row, text=t("overlay_capture_off"), variable=oc_var, value="0", bg="#111622", fg="#94A3B8", selectcolor="#1E293B").pack(side="left", padx=12)
+
         status_notice_lbl = tk.Label(
             win,
             text="" if backend_reachable else t("offline_notice", base=http_base),
@@ -956,6 +980,8 @@ class MiniSkydiveWindowsClient:
             self.virtual_cursor_enabled = vcur_var.get() == "1"
             if not self.virtual_cursor_enabled:
                 self._clear_virtual_cursor()
+            self.overlay_capture_visible = oc_var.get() == "1"
+            self._refresh_overlay_platform_mask()
             selected_lang = ui_lang_code_by_label.get(ui_lang_var.get(), "en")
             self.ui_language = _normalize_ui_language(selected_lang)
             self._apply_ui_language()
@@ -978,6 +1004,7 @@ class MiniSkydiveWindowsClient:
                 "asr_mode": asr_mode_var.get(),
                 "device_target": tgt_var.get(),
                 "virtual_cursor": self.virtual_cursor_enabled,
+                "overlay_capture_visible": self.overlay_capture_visible,
                 "reply_language": selected_lang,
                 "ui_language": selected_lang,
             }

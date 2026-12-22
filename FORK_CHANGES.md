@@ -4,7 +4,8 @@ MiniSkydive-DeepSeek is an unofficial fork of [MiG-NJU/MiniSkydive](https://gith
 It is not affiliated with or endorsed by the original authors. The fork is licensed under
 Apache-2.0 (see [LICENSE](LICENSE)).
 
-Modifications by **sogoodayo**, 2026-12-21:
+Modifications by **sogoodayo**, 2026-12-21, plus the Gitee iteration imported on 2026-12-22
+(see the section below):
 
 ## DeepSeek official API support
 
@@ -48,6 +49,24 @@ Modifications by **sogoodayo**, 2026-12-21:
 - `assets/MiniSkydive.ico` — Windows icon derived from the existing project logo, used by
   `windows/build_exe.bat`.
 - `config.toml` — added `reply_language = "en"` under `[agent]`.
+
+## Gitee iteration (2026-12-22, by 努力奋斗)
+
+Imported from the Gitee iteration commit `4a3cc1a` and synced to GitHub only:
+
+- `windows/miniskydive_win.py` — added a **Streaming / Screen Recording** setting
+  (`overlay_capture_visible`) that keeps the full-screen caption/ink/virtual-cursor overlay
+  visible to screen-capture tools (`WDA_NONE` instead of `WDA_EXCLUDEFROMCAPTURE`); localized
+  (en/zh), persisted in `settings.json`, applies immediately.
+- `windows/start_windows_admin.bat` — new launcher that restarts MiniSkydive elevated via UAC
+  so simulated input can reach elevated windows (UIPI).
+- `src/skydive_agent/api/skydive_session.py` — pass `label="background_observe"` by keyword to
+  `HistoryStore.save_frame` (fixes a `TypeError` that killed the WebSocket session during idle
+  screen-watch archiving).
+- `src/skydive_agent/agent/runtime.py` — fall back to the exception type name when an exception
+  has an empty message.
+- `src/skydive_agent/actions/windows_executor.py` — explicit Win32 ctypes prototypes so 64-bit
+  HANDLEs are not truncated during process-integrity/UIPI detection.
 
 ## Not included / local-only
 

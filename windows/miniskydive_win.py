@@ -1,4 +1,4 @@
-# Modified in the MiniSkydive-DeepSeek fork on 2026-12-21 (localized UI, language selector, persistent text replies), 2026-12-22 (capture-visible overlay setting, dedicated drag handle).
+# Modified in the MiniSkydive-DeepSeek fork on 2026-12-21 (localized UI, language selector, persistent text replies), 2026-12-22 (capture-visible overlay setting, dedicated drag handle, tabbed settings and conversation display options).
 """MiniSkydive Native Windows 10/11 Floating Companion & Click-Through Ink Overlay.
 
 Zero Electron / zero heavy Qt dependency — runs directly on standard Python (`tkinter` + Win32 `ctypes` + `websockets` + `sounddevice`):
@@ -140,6 +140,26 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "overlay_capture": "Streaming / Screen Recording",
         "overlay_capture_on": "Show captions, ink & AI cursor in capture",
         "overlay_capture_off": "Hide overlay from capture (default)",
+        "tab_api": "API & Model",
+        "tab_speech": "Speech",
+        "tab_control": "Control",
+        "tab_interface": "Interface",
+        "tab_conversation": "Conversation",
+        "conversation_mode": "Reply display",
+        "conversation_mode_main": "In main bar",
+        "conversation_mode_dialog": "Separate dialog",
+        "conversation_text_color": "Text color",
+        "conversation_bg_color": "Background color",
+        "conversation_bg_solid": "Solid background",
+        "conversation_bg_transparent": "Transparent background",
+        "conversation_stroke_color": "Text outline color",
+        "conversation_stroke_width": "Outline width (0 = off)",
+        "conversation_font_size": "Font size",
+        "conversation_pick_text": "Choose text color",
+        "conversation_pick_bg": "Choose background color",
+        "conversation_pick_stroke": "Choose outline color",
+        "conversation_hint": "Appearance options apply to the separate dialog. Move it by dragging; drag the bottom-right corner to resize; click × to hide it.",
+        "conversation_placeholder": "Conversation will appear here.",
         "offline_notice": "⚠ Local runtime is offline ({base}). Settings will be saved locally until backend starts.",
         "open_mirror": "Open Web Mirror",
         "restart_admin": "🛡 Restart as Admin",
@@ -185,6 +205,26 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "overlay_capture": "直播 / 录屏显示",
         "overlay_capture_on": "在直播/录屏中显示对话字幕、画笔和 AI 光标",
         "overlay_capture_off": "不显示叠加层（默认，避免模型看到自身字幕）",
+        "tab_api": "API / 模型",
+        "tab_speech": "语音",
+        "tab_control": "控制",
+        "tab_interface": "界面",
+        "tab_conversation": "对话显示",
+        "conversation_mode": "回复显示位置",
+        "conversation_mode_main": "主浮窗内",
+        "conversation_mode_dialog": "独立对话框",
+        "conversation_text_color": "文字颜色",
+        "conversation_bg_color": "背景颜色",
+        "conversation_bg_solid": "纯色背景",
+        "conversation_bg_transparent": "透明背景",
+        "conversation_stroke_color": "文字描边颜色",
+        "conversation_stroke_width": "描边宽度（0=关闭）",
+        "conversation_font_size": "字体大小",
+        "conversation_pick_text": "选择文字颜色",
+        "conversation_pick_bg": "选择背景颜色",
+        "conversation_pick_stroke": "选择描边颜色",
+        "conversation_hint": "外观选项作用于独立对话框。可按住拖动，拖拽右下角调整大小；点 × 可隐藏。",
+        "conversation_placeholder": "对话内容会显示在这里。",
         "offline_notice": "⚠ 本地服务未连接（{base}）。设置会先保存在本地，等服务启动后生效。",
         "open_mirror": "打开网页控制台",
         "restart_admin": "🛡 以管理员身份重启",
@@ -298,6 +338,28 @@ def _resolve_hex_color(name: str | None, default: str = "#FF685C") -> str:
     if s.startswith("#") and len(s) == 7:
         return s
     return INK_PALETTE.get(s.lower(), default)
+
+
+def _safe_hex_color(value: Any, default: str) -> str:
+    s = str(value or "").strip()
+    if len(s) == 7 and s.startswith("#") and all(c in "0123456789abcdefABCDEF" for c in s[1:]):
+        return s.lower()
+    return default
+
+
+def _contrast_text_color(background: str) -> str:
+    hexv = _safe_hex_color(background, "#111622")
+    r, g, b = int(hexv[1:3], 16), int(hexv[3:5], 16), int(hexv[5:7], 16)
+    luminance = 0.299 * r + 0.587 * g + 0.114 * b
+    return "#0B1220" if luminance > 150 else "#F8FAFC"
+
+
+def _clamp_int(value: Any, default: int, lo: int, hi: int) -> int:
+    try:
+        number = int(str(value).strip())
+    except Exception:
+        number = default
+    return max(lo, min(hi, number))
 
 
 def _make_win32_click_through(hwnd: int, *, exclude_from_capture: bool = True) -> None:
@@ -454,6 +516,17 @@ class MiniSkydiveWindowsClient:
         self.overlay_capture_visible = bool(saved_init.get("overlay_capture_visible", env_overlay_capture))
         saved_ui_lang = saved_init.get("ui_language") or saved_init.get("reply_language") or "en"
         self.ui_language = _normalize_ui_language(saved_ui_lang)
+        self.conversation_display_mode = (
+            "dialog"
+            if str(saved_init.get("conversation_display_mode", "main")).strip().lower() == "dialog"
+            else "main"
+        )
+        self.conversation_text_color = _safe_hex_color(saved_init.get("conversation_text_color"), "#F8FAFC")
+        self.conversation_bg_color = _safe_hex_color(saved_init.get("conversation_bg_color"), "#0F172A")
+        self.conversation_bg_transparent = bool(saved_init.get("conversation_bg_transparent", False))
+        self.conversation_stroke_color = _safe_hex_color(saved_init.get("conversation_stroke_color"), "#0B1220")
+        self.conversation_stroke_width = _clamp_int(saved_init.get("conversation_stroke_width", 0), 0, 0, 6)
+        self.conversation_font_size = _clamp_int(saved_init.get("conversation_font_size", 16), 16, 8, 72)
         self.session_id: str = ""
         self.ui_queue: queue.Queue[tuple[str, Any]] = queue.Queue()
         self.out_queue: asyncio.Queue[tuple[str, Any]] | None = None
@@ -466,6 +539,14 @@ class MiniSkydiveWindowsClient:
         self.status_label = "Connecting"
         self._reply_visible = False
         self._reply_expiry = 0.0
+        self._last_reply_text = ""
+        self._conv_window: Any = None
+        self._conv_canvas: Any = None
+        self._conv_text = ""
+        self._conv_geometry: list[int] | None = None
+        self._conv_drag: dict[str, Any] | None = None
+        self._conv_visible = False
+        self._conv_saved_geometry: tuple[int, int, int, int] | None = None
         self.executor = WindowsExecutor(coord_space="pixel")
 
         _, _, self.screen_w, self.screen_h = get_windows_primary_bounds()
@@ -676,6 +757,369 @@ class MiniSkydiveWindowsClient:
         self._reply_expiry = 0.0
         self._layout_floating_bar(reposition=False)
 
+    def _apply_conversation_display_settings(self, *, show_placeholder: bool = False) -> None:
+        if self.conversation_display_mode == "dialog":
+            self._hide_reply()
+            text = self._last_reply_text
+            if not text and show_placeholder:
+                text = self._t("conversation_placeholder")
+            if text:
+                self._show_conversation_dialog(text, autofit=True)
+            elif self._conv_window is not None and self._conv_visible:
+                self._draw_conversation_dialog(autofit=False)
+        else:
+            self._hide_conversation_dialog()
+            if self._last_reply_text:
+                self._show_reply(self._last_reply_text)
+
+    def _conv_call(self, name: str, *args: Any) -> bool:
+        win = self._conv_window
+        fn = getattr(win, name, None) if win is not None else None
+        if not callable(fn):
+            return False
+        try:
+            fn(*args)
+            return True
+        except Exception:
+            return False
+
+    def _hide_conversation_dialog(self) -> None:
+        if self._conv_window is None:
+            return
+        self._conv_call("withdraw")
+        self._conv_visible = False
+
+    def _ensure_conversation_window(self) -> None:
+        if self._conv_window is not None:
+            return
+        tk = self.tk
+        saved = _load_saved_win_settings()
+        default_w = self._sp(440)
+        default_h = self._sp(220)
+        max_w = max(self._sp(180), self.screen_w - self._sp(24))
+        max_h = max(self._sp(100), self.screen_h - self._sp(24))
+        w = _clamp_int(saved.get("conversation_dialog_width"), default_w, self._sp(160), max_w)
+        h = _clamp_int(saved.get("conversation_dialog_height"), default_h, self._sp(90), max_h)
+        x_raw = saved.get("conversation_dialog_x")
+        y_raw = saved.get("conversation_dialog_y")
+        x = None
+        y = None
+        try:
+            if x_raw is not None and y_raw is not None:
+                x = int(x_raw)
+                y = int(y_raw)
+        except Exception:
+            x = None
+            y = None
+        if x is None or y is None:
+            try:
+                bx = int(getattr(self.root, "winfo_x", lambda: 0)())
+                by = int(getattr(self.root, "winfo_y", lambda: 0)())
+                bw = int(getattr(self.root, "winfo_width", lambda: self._sp(660))())
+            except Exception:
+                bx, by, bw = 0, self.screen_h, self._sp(660)
+            x = bx + (bw - w) // 2
+            y = by - h - self._sp(14)
+        x = max(self._sp(8), min(max(self._sp(8), self.screen_w - w - self._sp(8)), int(x)))
+        y = max(self._sp(8), min(max(self._sp(8), self.screen_h - h - self._sp(8)), int(y)))
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        try:
+            win.attributes("-topmost", True)
+        except Exception:
+            pass
+        if sys.platform == "win32":
+            try:
+                win.attributes("-transparentcolor", TRANSPARENT_KEY)
+            except Exception:
+                pass
+        try:
+            win.attributes("-toolwindow", True)
+        except Exception:
+            pass
+        win.geometry(f"{w}x{h}+{x}+{y}")
+        canvas = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0)
+        canvas.pack(fill="both", expand=True)
+        canvas.bind("<ButtonPress-1>", self._on_conv_press)
+        canvas.bind("<B1-Motion>", self._on_conv_motion)
+        canvas.bind("<ButtonRelease-1>", self._on_conv_release)
+        canvas.bind("<Motion>", self._on_conv_hover)
+        self._conv_window = win
+        self._conv_canvas = canvas
+        self._conv_geometry = [x, y, w, h]
+        self._conv_visible = True
+        self._conv_saved_geometry = (x, y, w, h)
+
+    def _show_conversation_dialog(self, text: str, *, autofit: bool = True) -> None:
+        if self.conversation_display_mode != "dialog":
+            return
+        self._ensure_conversation_window()
+        self._conv_text = str(text or "").strip()
+        if not self._conv_text:
+            return
+        self._conv_visible = True
+        self._conv_call("deiconify")
+        self._conv_call("lift")
+        self._draw_conversation_dialog(autofit=autofit)
+
+    def _set_conv_cursor(self, cursor: str) -> None:
+        canvas = self._conv_canvas
+        if canvas is None:
+            return
+        try:
+            canvas.configure(cursor=cursor)
+        except Exception:
+            try:
+                canvas.configure(cursor="arrow")
+            except Exception:
+                pass
+
+    def _conv_edge_at(self, x: int, y: int, w: int, h: int) -> str | None:
+        border = max(4, self._sp(9))
+        vertical = "n" if y <= border else "s" if y >= h - border else ""
+        horizontal = "w" if x <= border else "e" if x >= w - border else ""
+        if vertical and horizontal:
+            return vertical + horizontal
+        return vertical or horizontal or None
+
+    def _conv_pick_key(self, exclude: set[str]) -> str:
+        used = {str(c).lower() for c in exclude if c}
+        for candidate in (TRANSPARENT_KEY, "#010204", "#010205", "#020304", "#030405", "#040506", "#050607"):
+            if candidate.lower() not in used:
+                return candidate
+        for i in range(1, 128):
+            candidate = f"#{i:02x}{i:02x}{(i * 3) % 256:02x}"
+            if candidate.lower() not in used:
+                return candidate
+        return TRANSPARENT_KEY
+
+    def _conv_close_hit(self, x: int, y: int, w: int, h: int) -> bool:
+        return x >= w - self._sp(38) and y <= self._sp(38)
+
+    def _conv_resize_hit(self, x: int, y: int, w: int, h: int) -> bool:
+        return x >= w - self._sp(38) and y >= h - self._sp(38)
+
+    def _conv_grip_hit(self, x: int, y: int, w: int, h: int) -> bool:
+        return x <= self._sp(38) and y <= self._sp(38)
+
+    def _on_conv_press(self, event: Any) -> None:
+        if self._conv_geometry is None:
+            return
+        x = int(getattr(event, "x", 0))
+        y = int(getattr(event, "y", 0))
+        w = int(self._conv_geometry[2])
+        h = int(self._conv_geometry[3])
+        if self._conv_close_hit(x, y, w, h):
+            self._hide_conversation_dialog()
+            return
+        if self._conv_resize_hit(x, y, w, h):
+            edge: str | None = "se"
+        elif self._conv_grip_hit(x, y, w, h):
+            edge = None
+        else:
+            edge = self._conv_edge_at(x, y, w, h)
+        self._conv_drag = {
+            "mode": "resize" if edge else "move",
+            "edge": edge,
+            "x_root": int(getattr(event, "x_root", 0)),
+            "y_root": int(getattr(event, "y_root", 0)),
+            "x": int(self._conv_geometry[0]),
+            "y": int(self._conv_geometry[1]),
+            "w": w,
+            "h": h,
+        }
+
+    def _on_conv_hover(self, event: Any) -> None:
+        if self._conv_geometry is None:
+            return
+        x = int(getattr(event, "x", 0))
+        y = int(getattr(event, "y", 0))
+        w = int(self._conv_geometry[2])
+        h = int(self._conv_geometry[3])
+        if self._conv_close_hit(x, y, w, h):
+            cursor = "hand2"
+        else:
+            edge = self._conv_edge_at(x, y, w, h)
+            cursor = {
+                "n": "size_ns",
+                "s": "size_ns",
+                "e": "size_we",
+                "w": "size_we",
+                "nw": "size_nw_se",
+                "se": "size_nw_se",
+                "ne": "size_ne_sw",
+                "sw": "size_ne_sw",
+            }.get(edge, "fleur")
+        self._set_conv_cursor(cursor)
+
+    def _on_conv_motion(self, event: Any) -> None:
+        drag = self._conv_drag
+        if not drag or self._conv_geometry is None:
+            return
+        dx = int(getattr(event, "x_root", 0)) - int(drag.get("x_root", 0))
+        dy = int(getattr(event, "y_root", 0)) - int(drag.get("y_root", 0))
+        x, y, w, h = int(drag["x"]), int(drag["y"]), int(drag["w"]), int(drag["h"])
+        if drag.get("mode") == "move":
+            nx, ny, nw, nh = x + dx, y + dy, w, h
+            nx = max(0, min(max(0, self.screen_w - nw), nx))
+            ny = max(0, min(max(0, self.screen_h - nh), ny))
+        else:
+            edge = str(drag.get("edge") or "")
+            nx, ny, nw, nh = x, y, w, h
+            if "e" in edge:
+                nw = w + dx
+            if "w" in edge:
+                nx = x + dx
+                nw = w - dx
+            if "s" in edge:
+                nh = h + dy
+            if "n" in edge:
+                ny = y + dy
+                nh = h - dy
+            min_w = self._sp(160)
+            min_h = self._sp(80)
+            if nw < min_w:
+                if "w" in edge:
+                    nx -= min_w - nw
+                nw = min_w
+            if nh < min_h:
+                if "n" in edge:
+                    ny -= min_h - nh
+                nh = min_h
+            nx = max(0, nx)
+            ny = max(0, ny)
+            if nx + nw > self.screen_w:
+                nw = max(min_w, self.screen_w - nx)
+            if ny + nh > self.screen_h:
+                nh = max(min_h, self.screen_h - ny)
+        self._conv_geometry = [nx, ny, nw, nh]
+        self._conv_call("geometry", f"{nw}x{nh}+{nx}+{ny}")
+        self._draw_conversation_dialog(autofit=False)
+
+    def _on_conv_release(self, event: Any = None) -> None:
+        if self._conv_drag is None:
+            return
+        self._conv_drag = None
+        self._save_conv_geometry()
+
+    def _save_conv_geometry(self) -> None:
+        if self._conv_geometry is None:
+            return
+        x, y, w, h = self._conv_geometry
+        self._conv_saved_geometry = (x, y, w, h)
+        _save_win_settings({
+            "conversation_dialog_x": x,
+            "conversation_dialog_y": y,
+            "conversation_dialog_width": w,
+            "conversation_dialog_height": h,
+        })
+
+    def _draw_conversation_dialog(self, *, autofit: bool = False) -> None:
+        win = self._conv_window
+        canvas = self._conv_canvas
+        if win is None or canvas is None or self._conv_geometry is None:
+            return
+        x, y, w, h = (int(v) for v in self._conv_geometry)
+        w = max(self._sp(120), w)
+        h = max(self._sp(70), h)
+        icon_color = _contrast_text_color(self.conversation_bg_color)
+        transparent = bool(self.conversation_bg_transparent) and sys.platform == "win32"
+        transparent_key = self._conv_pick_key({
+            self.conversation_text_color,
+            self.conversation_bg_color,
+            self.conversation_stroke_color,
+            icon_color,
+            "#334155",
+            "#475569",
+        })
+        if sys.platform == "win32":
+            self._conv_call("attributes", "-transparentcolor", transparent_key)
+        bg = transparent_key if transparent else self.conversation_bg_color
+        try:
+            canvas.configure(bg=bg)
+            win.configure(bg=bg)
+        except Exception:
+            pass
+        try:
+            canvas.delete("all")
+        except Exception:
+            return
+        pad = self._sp(12)
+        header_h = self._sp(34)
+        icon_font = ("Segoe UI Symbol", 11, "bold")
+        if not transparent:
+            try:
+                canvas.create_rectangle(0, 0, w - 1, h - 1, outline="#334155", width=1)
+            except Exception:
+                pass
+        else:
+            # A color-keyed transparent window is click-through in its transparent
+            # pixels. Keep small opaque patches behind the grip, close and resize
+            # controls so those affordances remain visible and usable.
+            patch_fill = self.conversation_bg_color
+            patch_edge = "#475569"
+            patch_size = self._sp(32)
+            inset = self._sp(4)
+            try:
+                for x0, y0, x1, y1 in (
+                    (inset, inset, inset + patch_size, inset + patch_size),
+                    (w - inset - patch_size, inset, w - inset, inset + patch_size),
+                    (w - inset - patch_size, h - inset - patch_size, w - inset, h - inset),
+                ):
+                    canvas.create_rectangle(x0, y0, x1, y1, fill=patch_fill, outline=patch_edge, width=1)
+            except Exception:
+                pass
+        try:
+            canvas.create_text(pad, self._sp(8), text="⠿", anchor="nw", fill=icon_color, font=icon_font)
+            canvas.create_text(w - pad, self._sp(8), text="✕", anchor="ne", fill=icon_color, font=("Segoe UI", 11, "bold"))
+            canvas.create_text(w - pad, h - self._sp(8), text="◢", anchor="se", fill=icon_color, font=("Segoe UI Symbol", 9, "bold"))
+        except Exception:
+            pass
+        top = header_h + self._sp(4)
+        wrap = max(self._sp(60), w - pad * 2)
+        font = ("Segoe UI", int(self.conversation_font_size))
+        d = self._sp(int(self.conversation_stroke_width))
+        text = self._conv_text
+        try:
+            if d > 0:
+                for dx, dy in ((-d, 0), (d, 0), (0, -d), (0, d), (-d, -d), (d, d), (-d, d), (d, -d)):
+                    canvas.create_text(
+                        pad + dx,
+                        top + dy,
+                        text=text,
+                        anchor="nw",
+                        fill=self.conversation_stroke_color,
+                        font=font,
+                        width=wrap,
+                        justify="left",
+                    )
+            main_id = canvas.create_text(
+                pad,
+                top,
+                text=text,
+                anchor="nw",
+                fill=self.conversation_text_color,
+                font=font,
+                width=wrap,
+                justify="left",
+            )
+        except Exception:
+            return
+        if autofit:
+            try:
+                bbox = canvas.bbox(main_id)
+            except Exception:
+                bbox = None
+            if bbox and len(bbox) == 4:
+                needed = int(bbox[3]) + self._sp(40)
+                max_height = max(self._sp(70), self.screen_h - y - self._sp(8))
+                needed = min(needed, max_height)
+                if needed > h:
+                    self._conv_geometry[3] = needed
+                    self._conv_call("geometry", f"{w}x{needed}+{x}+{y}")
+                    self._draw_conversation_dialog(autofit=False)
+                    self._save_conv_geometry()
+
     def _refresh_overlay_platform_mask(self) -> None:
         ov = getattr(self, "overlay_win", None)
         if ov is None:
@@ -872,21 +1316,82 @@ class MiniSkydiveWindowsClient:
         if callable(getattr(win, "resizable", None)):
             win.resizable(True, True)
 
-        def add_field(label_txt: str, initial: str, *, secret: bool = False) -> Any:
-            tk.Label(win, text=label_txt, fg="#94A3B8", bg="#111622", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x", padx=sp(18), pady=(sp(10), sp(2)))
-            ent = tk.Entry(win, bg="#1B2335", fg="#F8FAFC", insertbackground="#38BDF8", relief="flat", font=("Segoe UI", 10), show="•" if secret else "")
+        def add_field(parent: Any, label_txt: str, initial: str, *, secret: bool = False) -> Any:
+            tk.Label(parent, text=label_txt, fg="#94A3B8", bg="#111622", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x", padx=sp(18), pady=(sp(10), sp(2)))
+            ent = tk.Entry(parent, bg="#1B2335", fg="#F8FAFC", insertbackground="#38BDF8", relief="flat", font=("Segoe UI", 10), show="•" if secret else "")
             ent.pack(fill="x", padx=sp(18), ipady=sp(4))
             if initial:
                 ent.insert(0, initial)
             return ent
 
+        def add_section(parent: Any, text: str) -> None:
+            tk.Label(parent, text=text, fg="#94A3B8", bg="#111622", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x", padx=sp(18), pady=(sp(10), sp(2)))
+
+        def add_radio_row(parent: Any, choices: tuple[tuple[str, str], ...], var: Any) -> Any:
+            row = tk.Frame(parent, bg="#111622")
+            row.pack(fill="x", padx=sp(18))
+            for label, value in choices:
+                tk.Radiobutton(row, text=label, variable=var, value=value, bg="#111622", fg="#F8FAFC", selectcolor="#1E293B").pack(side="left", padx=(0, sp(10)))
+            return row
+
+        tab_bar = tk.Frame(win, bg="#111622")
+        tab_bar.pack(fill="x", padx=sp(14), pady=(sp(10), 0))
+        tab_container = tk.Frame(win, bg="#111622")
+        tab_defs = (
+            ("api", "tab_api"),
+            ("speech", "tab_speech"),
+            ("control", "tab_control"),
+            ("interface", "tab_interface"),
+            ("conversation", "tab_conversation"),
+        )
+        tab_frames: dict[str, Any] = {}
+        for name, _key in tab_defs:
+            tab_frames[name] = tk.Frame(tab_container, bg="#111622")
+        tab_buttons: dict[str, Any] = {}
+        current_tab = ["api"]
+
+        def select_tab(name: str) -> None:
+            for _n, frame in tab_frames.items():
+                frame.pack_forget()
+            tab_frames[name].pack(fill="both", expand=True)
+            for _n, button in tab_buttons.items():
+                selected = _n == name
+                button.configure(
+                    bg="#0284C7" if selected else "#1E293B",
+                    fg="#FFFFFF" if selected else "#CBD5E1",
+                )
+            current_tab[0] = name
+
+        for name, key in tab_defs:
+            btn = tk.Button(
+                tab_bar,
+                text=t(key),
+                command=lambda n=name: select_tab(n),
+                bg="#1E293B",
+                fg="#CBD5E1",
+                activebackground="#334155",
+                relief="flat",
+                font=("Segoe UI", 9, "bold"),
+                padx=sp(10),
+                pady=sp(5),
+            )
+            btn.pack(side="left", padx=(0, sp(4)))
+            tab_buttons[name] = btn
+
+        api_tab = tab_frames["api"]
+        speech_tab = tab_frames["speech"]
+        control_tab = tab_frames["control"]
+        interface_tab = tab_frames["interface"]
+        conversation_tab = tab_frames["conversation"]
+
         llm_sec = cfg_data.get("llm") or {}
         asr_sec = cfg_data.get("asr") or {}
-        dialect_var = tk.StringVar(value=str(llm_sec.get("dialect") or "deepseek"))
-        tk.Label(win, text=t("protocol"), fg="#94A3B8", bg="#111622", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x", padx=sp(18), pady=(sp(10), sp(2)))
-        dial_row = tk.Frame(win, bg="#111622")
-        dial_row.pack(fill="x", padx=sp(18))
 
+        # --- API / model ---
+        dialect_var = tk.StringVar(value=str(llm_sec.get("dialect") or "deepseek"))
+        add_section(api_tab, t("protocol"))
+        dial_row = tk.Frame(api_tab, bg="#111622")
+        dial_row.pack(fill="x", padx=sp(18))
         _known_default_urls = {
             "",
             "http://127.0.0.1:8000/v1",
@@ -894,7 +1399,6 @@ class MiniSkydiveWindowsClient:
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
         }
         _known_default_models = {"", "your-vision-model", "gpt-4o-realtime-preview", "gemini-2.0-flash-live-001"}
-
         url_e: Any = None
         mod_e: Any = None
 
@@ -927,31 +1431,44 @@ class MiniSkydiveWindowsClient:
         tk.Radiobutton(dial_row, text="OpenAI Realtime", variable=dialect_var, value="openai_realtime", command=_on_dialect_selected, bg="#111622", fg="#F8FAFC", selectcolor="#1E293B").pack(side="left", padx=sp(10))
         tk.Radiobutton(dial_row, text="Gemini Live", variable=dialect_var, value="gemini_live", command=_on_dialect_selected, bg="#111622", fg="#F8FAFC", selectcolor="#1E293B").pack(side="left")
 
-        url_e = add_field(t("api_url"), str(llm_sec.get("base_url") or cfg_data.get("url") or "http://127.0.0.1:8000/v1"))
-        mod_e = add_field(t("model"), str(llm_sec.get("model") or cfg_data.get("model") or ""))
-        key_e = add_field(t("api_key"), "", secret=True)
+        url_e = add_field(api_tab, t("api_url"), str(llm_sec.get("base_url") or cfg_data.get("url") or "http://127.0.0.1:8000/v1"))
+        mod_e = add_field(api_tab, t("model"), str(llm_sec.get("model") or cfg_data.get("model") or ""))
+        key_e = add_field(api_tab, t("api_key"), "", secret=True)
+
+        # --- Speech ---
         asr_mode_var = tk.StringVar(value=str(asr_sec.get("mode") or "local"))
-        tk.Label(win, text=t("asr"), fg="#94A3B8", bg="#111622", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x", padx=18, pady=(10, 2))
-        asr_row = tk.Frame(win, bg="#111622")
-        asr_row.pack(fill="x", padx=18)
-        tk.Radiobutton(asr_row, text=t("asr_local"), variable=asr_mode_var, value="local", bg="#111622", fg="#F8FAFC", selectcolor="#1E293B").pack(side="left")
-        tk.Radiobutton(asr_row, text=t("asr_remote"), variable=asr_mode_var, value="http", bg="#111622", fg="#F8FAFC", selectcolor="#1E293B").pack(side="left", padx=12)
-        asr_key_e = add_field(t("asr_key"), "", secret=True)
+        add_section(speech_tab, t("asr"))
+        add_radio_row(speech_tab, ((t("asr_local"), "local"), (t("asr_remote"), "http")), asr_mode_var)
+        asr_key_e = add_field(speech_tab, t("asr_key"), "", secret=True)
 
+        # --- Control / overlay ---
         tgt_var = tk.StringVar(value="android" if dev_data.get("configured_target") == "android" else "windows")
-        tk.Label(win, text=t("target"), fg="#94A3B8", bg="#111622", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x", padx=18, pady=(10, 2))
-        tgt_row = tk.Frame(win, bg="#111622")
-        tgt_row.pack(fill="x", padx=18)
-        tk.Radiobutton(tgt_row, text=t("target_windows"), variable=tgt_var, value="windows", bg="#111622", fg="#F8FAFC", selectcolor="#1E293B").pack(side="left")
-        tk.Radiobutton(tgt_row, text=t("target_android"), variable=tgt_var, value="android", bg="#111622", fg="#F8FAFC", selectcolor="#1E293B").pack(side="left", padx=12)
+        add_section(control_tab, t("target"))
+        add_radio_row(control_tab, ((t("target_windows"), "windows"), (t("target_android"), "android")), tgt_var)
 
-        # One language selector drives BOTH the interface language and the assistant's user-facing replies.
+        vcur_var = tk.StringVar(value="1" if self.virtual_cursor_enabled else "0")
+        vcur_row = tk.Frame(control_tab, bg="#111622")
+        vcur_row.pack(fill="x", padx=sp(18), pady=(sp(8), 0))
+        tk.Radiobutton(vcur_row, text=t("cursor_on"), variable=vcur_var, value="1", bg="#111622", fg="#38BDF8", selectcolor="#1E293B").pack(side="left")
+        tk.Radiobutton(vcur_row, text=t("cursor_off"), variable=vcur_var, value="0", bg="#111622", fg="#94A3B8", selectcolor="#1E293B").pack(side="left", padx=12)
+
+        # Streaming / recording visibility: the full-screen caption overlay is hidden from
+        # screen-capture APIs by default (so the VLM never sees its own captions). Enable
+        # this to let OBS / Bilibili LiveHime display capture include the dialogue captions.
+        oc_var = tk.StringVar(value="1" if self.overlay_capture_visible else "0")
+        add_section(control_tab, t("overlay_capture"))
+        oc_row = tk.Frame(control_tab, bg="#111622")
+        oc_row.pack(fill="x", padx=sp(18))
+        tk.Radiobutton(oc_row, text=t("overlay_capture_on"), variable=oc_var, value="1", bg="#111622", fg="#38BDF8", selectcolor="#1E293B", anchor="w", justify="left", wraplength=sp(520)).pack(anchor="w")
+        tk.Radiobutton(oc_row, text=t("overlay_capture_off"), variable=oc_var, value="0", bg="#111622", fg="#94A3B8", selectcolor="#1E293B", anchor="w", justify="left", wraplength=sp(520)).pack(anchor="w", pady=(sp(3), 0))
+
+        # --- Interface language ---
         ui_lang_choices = (("English", "en"), ("简体中文", "zh"))
         ui_lang_code_by_label = {label: code for label, code in ui_lang_choices}
         ui_lang_label_by_code = {code: label for label, code in ui_lang_choices}
         ui_lang_var = tk.StringVar(value=ui_lang_label_by_code.get(self.ui_language, "English"))
-        tk.Label(win, text=t("language"), fg="#94A3B8", bg="#111622", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x", padx=sp(18), pady=(sp(10), sp(2)))
-        ui_lang_row = tk.Frame(win, bg="#111622")
+        add_section(interface_tab, t("language"))
+        ui_lang_row = tk.Frame(interface_tab, bg="#111622")
         ui_lang_row.pack(fill="x", padx=sp(18))
         for _lang_label, _ in ui_lang_choices:
             tk.Radiobutton(
@@ -964,21 +1481,72 @@ class MiniSkydiveWindowsClient:
                 selectcolor="#1E293B",
             ).pack(side="left", padx=(0, sp(10)))
 
-        vcur_var = tk.StringVar(value="1" if self.virtual_cursor_enabled else "0")
-        vcur_row = tk.Frame(win, bg="#111622")
-        vcur_row.pack(fill="x", padx=sp(18), pady=(sp(6), 0))
-        tk.Radiobutton(vcur_row, text=t("cursor_on"), variable=vcur_var, value="1", bg="#111622", fg="#38BDF8", selectcolor="#1E293B").pack(side="left")
-        tk.Radiobutton(vcur_row, text=t("cursor_off"), variable=vcur_var, value="0", bg="#111622", fg="#94A3B8", selectcolor="#1E293B").pack(side="left", padx=12)
+        # --- Conversation text display ---
+        conv_mode_var = tk.StringVar(value=self.conversation_display_mode)
+        add_section(conversation_tab, t("conversation_mode"))
+        add_radio_row(conversation_tab, ((t("conversation_mode_main"), "main"), (t("conversation_mode_dialog"), "dialog")), conv_mode_var)
 
-        # Streaming / recording visibility: the full-screen caption overlay is hidden from
-        # screen-capture APIs by default (so the VLM never sees its own captions). Enable
-        # this to let OBS / Bilibili LiveHime display capture include the dialogue captions.
-        oc_var = tk.StringVar(value="1" if self.overlay_capture_visible else "0")
-        tk.Label(win, text=t("overlay_capture"), fg="#94A3B8", bg="#111622", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x", padx=sp(18), pady=(sp(10), sp(2)))
-        oc_row = tk.Frame(win, bg="#111622")
-        oc_row.pack(fill="x", padx=sp(18))
-        tk.Radiobutton(oc_row, text=t("overlay_capture_on"), variable=oc_var, value="1", bg="#111622", fg="#38BDF8", selectcolor="#1E293B").pack(side="left")
-        tk.Radiobutton(oc_row, text=t("overlay_capture_off"), variable=oc_var, value="0", bg="#111622", fg="#94A3B8", selectcolor="#1E293B").pack(side="left", padx=12)
+        conv_text_color_var = tk.StringVar(value=self.conversation_text_color)
+        conv_bg_color_var = tk.StringVar(value=self.conversation_bg_color)
+        conv_stroke_color_var = tk.StringVar(value=self.conversation_stroke_color)
+        conv_bg_mode_var = tk.StringVar(value="1" if self.conversation_bg_transparent else "0")
+
+        def add_color_row(parent: Any, label_key: str, var: Any, pick_key: str) -> Any:
+            row = tk.Frame(parent, bg="#111622")
+            row.pack(fill="x", padx=sp(18), pady=(sp(8), 0))
+            tk.Label(row, text=t(label_key), fg="#94A3B8", bg="#111622", font=("Segoe UI", 9, "bold"), anchor="w").pack(side="left")
+            button = tk.Button(row, text=var.get(), bg="#1E293B", fg="#F8FAFC", relief="flat", font=("Segoe UI", 9), padx=sp(10), pady=sp(3))
+            button.pack(side="right")
+
+            def refresh_button() -> None:
+                color = _safe_hex_color(var.get(), "#F8FAFC")
+                button.configure(text=color, bg=color, fg=_contrast_text_color(color))
+
+            def choose_color() -> None:
+                hexv = None
+                try:
+                    from tkinter import colorchooser
+                    _rgb, picked = colorchooser.askcolor(color=var.get(), title=t(pick_key), parent=win)
+                    hexv = picked
+                except Exception:
+                    hexv = None
+                if hexv:
+                    var.set(_safe_hex_color(hexv, var.get()))
+                    refresh_button()
+
+            button.configure(command=choose_color)
+            refresh_button()
+            return button
+
+        add_color_row(conversation_tab, "conversation_text_color", conv_text_color_var, "conversation_pick_text")
+        add_color_row(conversation_tab, "conversation_bg_color", conv_bg_color_var, "conversation_pick_bg")
+        bg_mode_row = tk.Frame(conversation_tab, bg="#111622")
+        bg_mode_row.pack(fill="x", padx=sp(18), pady=(sp(6), 0))
+        tk.Radiobutton(bg_mode_row, text=t("conversation_bg_solid"), variable=conv_bg_mode_var, value="0", bg="#111622", fg="#F8FAFC", selectcolor="#1E293B").pack(side="left")
+        tk.Radiobutton(bg_mode_row, text=t("conversation_bg_transparent"), variable=conv_bg_mode_var, value="1", bg="#111622", fg="#F8FAFC", selectcolor="#1E293B").pack(side="left", padx=sp(10))
+        add_color_row(conversation_tab, "conversation_stroke_color", conv_stroke_color_var, "conversation_pick_stroke")
+
+        def add_inline_entry(parent: Any, label_key: str, initial: str) -> Any:
+            row = tk.Frame(parent, bg="#111622")
+            row.pack(fill="x", padx=sp(18), pady=(sp(8), 0))
+            tk.Label(row, text=t(label_key), fg="#94A3B8", bg="#111622", font=("Segoe UI", 9, "bold"), anchor="w").pack(side="left")
+            ent = tk.Entry(row, bg="#1B2335", fg="#F8FAFC", insertbackground="#38BDF8", relief="flat", font=("Segoe UI", 10), width=6, justify="right")
+            ent.pack(side="right", ipady=sp(3))
+            ent.insert(0, initial)
+            return ent
+
+        conv_stroke_width_e = add_inline_entry(conversation_tab, "conversation_stroke_width", str(self.conversation_stroke_width))
+        conv_font_size_e = add_inline_entry(conversation_tab, "conversation_font_size", str(self.conversation_font_size))
+        tk.Label(
+            conversation_tab,
+            text=t("conversation_hint"),
+            fg="#64748B",
+            bg="#111622",
+            font=("Segoe UI", 8),
+            anchor="w",
+            justify="left",
+            wraplength=sp(540),
+        ).pack(fill="x", padx=sp(18), pady=(sp(10), 0))
 
         status_notice_lbl = tk.Label(
             win,
@@ -988,12 +1556,9 @@ class MiniSkydiveWindowsClient:
             font=("Segoe UI", 8, "bold"),
             anchor="w",
             justify="left",
-            wraplength=sp(460),
+            wraplength=sp(520),
         )
-        status_notice_lbl.pack(fill="x", padx=sp(18), pady=(sp(8), 0))
-
         btn_row = tk.Frame(win, bg="#111622")
-        btn_row.pack(fill="x", padx=sp(18), pady=sp(14))
 
         def save_all() -> None:
             clean_url = _clean_ascii_field(url_e.get())
@@ -1008,6 +1573,13 @@ class MiniSkydiveWindowsClient:
             selected_lang = ui_lang_code_by_label.get(ui_lang_var.get(), "en")
             self.ui_language = _normalize_ui_language(selected_lang)
             self._apply_ui_language()
+            self.conversation_display_mode = "dialog" if conv_mode_var.get() == "dialog" else "main"
+            self.conversation_text_color = _safe_hex_color(conv_text_color_var.get(), "#F8FAFC")
+            self.conversation_bg_color = _safe_hex_color(conv_bg_color_var.get(), "#0F172A")
+            self.conversation_bg_transparent = conv_bg_mode_var.get() == "1"
+            self.conversation_stroke_color = _safe_hex_color(conv_stroke_color_var.get(), "#0B1220")
+            self.conversation_stroke_width = _clamp_int(conv_stroke_width_e.get(), self.conversation_stroke_width, 0, 6)
+            self.conversation_font_size = _clamp_int(conv_font_size_e.get(), self.conversation_font_size, 8, 72)
             payload: dict[str, Any] = {
                 "dialect": dialect_var.get(),
                 "url": clean_url,
@@ -1030,12 +1602,20 @@ class MiniSkydiveWindowsClient:
                 "overlay_capture_visible": self.overlay_capture_visible,
                 "reply_language": selected_lang,
                 "ui_language": selected_lang,
+                "conversation_display_mode": self.conversation_display_mode,
+                "conversation_text_color": self.conversation_text_color,
+                "conversation_bg_color": self.conversation_bg_color,
+                "conversation_bg_transparent": self.conversation_bg_transparent,
+                "conversation_stroke_color": self.conversation_stroke_color,
+                "conversation_stroke_width": self.conversation_stroke_width,
+                "conversation_font_size": self.conversation_font_size,
             }
             if clean_key:
                 persist_rec["token"] = clean_key
             if clean_asr_key:
                 persist_rec["asr_api_key"] = clean_asr_key
             _save_win_settings(persist_rec)
+            self._apply_conversation_display_settings(show_placeholder=True)
             ok, err_msg = self._push_settings_to_backend(payload, tgt_var.get())
             if ok:
                 win.destroy()
@@ -1055,17 +1635,37 @@ class MiniSkydiveWindowsClient:
         tk.Button(btn_row, text=t("save"), command=save_all, bg="#0284C7", fg="#FFFFFF", relief="flat", font=("Segoe UI", 9, "bold"), padx=sp(14), pady=sp(5)).pack(side="right")
         tk.Button(btn_row, text=t("close"), command=win.destroy, bg="#1E293B", fg="#CBD5E1", relief="flat", padx=sp(10), pady=sp(5)).pack(side="right", padx=(0, sp(8)))
 
-        # Auto-fit dialog height/width after packing so High-DPI (125%–200%) never clips bottom buttons
+        # Keep the tabbed content expandable while the status and action buttons stay
+        # pinned to the bottom of the dialog.
+        btn_row.pack(side="bottom", fill="x", padx=sp(18), pady=sp(14))
+        status_notice_lbl.pack(side="bottom", fill="x", padx=sp(18), pady=(sp(8), 0))
+        tab_container.pack(fill="both", expand=True, padx=sp(14), pady=(sp(8), 0))
+        select_tab("api")
+
+        # Measure every tab so the dialog is tall enough for the largest one, even on
+        # High-DPI displays.
         win.update_idletasks()
-        req_w = int(getattr(win, "winfo_reqwidth", lambda: 0)() or 0)
-        req_h = int(getattr(win, "winfo_reqheight", lambda: 0)() or 0)
-        dlg_w = min(max(380, self.screen_w - sp(40)), max(sp(520), req_w + sp(24)))
-        dlg_h = min(max(360, self.screen_h - sp(40)), max(sp(440), req_h + sp(20)))
-        dx = max(20, (self.screen_w - dlg_w) // 2)
-        dy = max(20, (self.screen_h - dlg_h) // 2)
+        max_req_w = 0
+        max_req_h = 0
+        for _name in tab_frames:
+            select_tab(_name)
+            win.update_idletasks()
+            max_req_w = max(max_req_w, int(getattr(win, "winfo_reqwidth", lambda: 0)() or 0))
+            max_req_h = max(max_req_h, int(getattr(win, "winfo_reqheight", lambda: 0)() or 0))
+        select_tab("api")
+        win.update_idletasks()
+        max_w_screen = max(sp(380), self.screen_w - sp(40))
+        max_h_screen = max(sp(320), self.screen_h - sp(40))
+        dlg_w = min(max_w_screen, max(sp(620), max_req_w + sp(24)))
+        dlg_h = min(max_h_screen, max(sp(450), max_req_h + sp(20)))
+        dx = max(sp(16), (self.screen_w - dlg_w) // 2)
+        dy = max(sp(16), (self.screen_h - dlg_h) // 2)
         win.geometry(f"{dlg_w}x{dlg_h}+{dx}+{dy}")
         if callable(getattr(win, "minsize", None)):
-            win.minsize(min(dlg_w, sp(480)), min(dlg_h, req_h + sp(12) if req_h else dlg_h))
+            win.minsize(
+                min(dlg_w, max(sp(560), max_req_w + sp(24))),
+                min(dlg_h, max(sp(420), max_req_h + sp(20))),
+            )
         if callable(getattr(win, "lift", None)):
             win.lift()
 
@@ -1252,7 +1852,13 @@ class MiniSkydiveWindowsClient:
                 say_text = str(payload)
                 self._show_caption(say_text, 7000)
                 if not say_text.startswith("🎙"):
-                    self._show_reply(say_text)
+                    self._last_reply_text = say_text
+                    if self.conversation_display_mode == "dialog":
+                        self._hide_reply()
+                        self._show_conversation_dialog(say_text, autofit=True)
+                    else:
+                        self._hide_conversation_dialog()
+                        self._show_reply(say_text)
             elif kind == "ripple":
                 self._show_ripple(int(payload[0]), int(payload[1]))
             elif kind == "cursor":

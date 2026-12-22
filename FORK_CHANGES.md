@@ -74,6 +74,20 @@ Imported from the Gitee iteration commit `4a3cc1a` and synced to GitHub only:
   floating bar, marked with a grip icon (`⠿`) and a move cursor. Dragging the handle moves the
   bar; hovering highlights it. The existing dot/status/bar drag areas remain available.
 
+## Windows settings tabs & conversation display (2026-12-22)
+
+- `windows/miniskydive_win.py` — reorganized the settings dialog into tabs: **API & Model**,
+  **Speech**, **Control**, **Interface**, and **Conversation** (localized en/zh).
+- The new **Conversation** tab controls where assistant replies appear: in the main floating
+  bar (the existing reply row) or in a separate conversation dialog.
+- The separate dialog can be moved by dragging and resized from its bottom-right corner or
+  edges, and hidden with its × control. It supports configurable text color, background color
+  (solid or transparent), font size, and text outline color/width via color pickers and numeric
+  fields; the settings apply immediately and are persisted in `settings.json` together with the
+  dialog position/size. Transparent mode keeps small opaque grip/close/resize patches so the
+  dialog remains movable and resizable.
+- All settings are local to the Windows client; the overlay captions are unchanged.
+
 ## Not included / local-only
 
 - `.env.local` (contains the maintainer's API key), `runs/`, `.venv/`, local logs and cache

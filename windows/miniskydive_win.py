@@ -762,6 +762,7 @@ class MiniSkydiveWindowsClient:
     def _apply_conversation_display_settings(self, *, show_placeholder: bool = False) -> None:
         if self.conversation_display_mode == "dialog":
             self._hide_reply()
+            self._clear_caption()
             text = self._last_reply_text
             if text:
                 self._show_conversation_dialog(text, autofit=True)
@@ -1849,6 +1850,12 @@ class MiniSkydiveWindowsClient:
         self._cursor_item_ids = ids
         self._ink_items.append((ids, self._cursor_expiry))
 
+    def _clear_caption(self) -> None:
+        for cid in self._caption_ids:
+            self.canvas.delete(cid)
+        self._caption_ids.clear()
+        self._caption_expiry = 0.0
+
     def _show_caption(self, text: str, ttl_ms: int = 6500) -> None:
         for cid in self._caption_ids:
             self.canvas.delete(cid)
@@ -1965,13 +1972,17 @@ class MiniSkydiveWindowsClient:
                 self._apply_ink(payload)
             elif kind == "say":
                 say_text = str(payload)
-                self._show_caption(say_text, 7000)
-                if not say_text.startswith("🎙"):
+                if say_text.startswith("🎙"):
+                    self._show_caption(say_text, 7000)
+                else:
                     self._last_reply_text = say_text
                     if self.conversation_display_mode == "dialog":
+                        # The separate dialog is now the single reply display; do not
+                        # also draw the temporary overlay caption box for assistant replies.
                         self._hide_reply()
                         self._show_conversation_dialog(say_text, autofit=True)
                     else:
+                        self._show_caption(say_text, 7000)
                         self._hide_conversation_dialog()
                         self._show_reply(say_text)
             elif kind == "ripple":

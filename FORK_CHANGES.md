@@ -86,6 +86,10 @@ Imported from the Gitee iteration commit `4a3cc1a` and synced to GitHub only:
   fields; the settings apply immediately and are persisted in `settings.json` together with the
   dialog position/size. Transparent mode keeps small opaque grip/close/resize patches so the
   dialog remains movable and resizable.
+- Selecting **Separate dialog** in the settings immediately shows a draggable sample dialog
+  labeled `独立对话框` / `Separate dialog`, so its position and size can be chosen before
+  saving. Selecting **In main bar** hides the sample; closing the settings without saving
+  restores the previous state, while saving keeps the sample text when there is no reply yet.
 - All settings are local to the Windows client; the overlay captions are unchanged.
 
 ## Not included / local-only

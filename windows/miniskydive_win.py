@@ -158,8 +158,9 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "conversation_pick_text": "Choose text color",
         "conversation_pick_bg": "Choose background color",
         "conversation_pick_stroke": "Choose outline color",
-        "conversation_hint": "Appearance options apply to the separate dialog. Move it by dragging; drag the bottom-right corner to resize; click × to hide it.",
+        "conversation_hint": "Appearance options apply to the separate dialog. Selecting Separate dialog shows a draggable sample; drag the bottom-right corner to resize, and click × to hide it.",
         "conversation_placeholder": "Conversation will appear here.",
+        "conversation_preview_text": "Separate dialog",
         "offline_notice": "⚠ Local runtime is offline ({base}). Settings will be saved locally until backend starts.",
         "open_mirror": "Open Web Mirror",
         "restart_admin": "🛡 Restart as Admin",
@@ -223,8 +224,9 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "conversation_pick_text": "选择文字颜色",
         "conversation_pick_bg": "选择背景颜色",
         "conversation_pick_stroke": "选择描边颜色",
-        "conversation_hint": "外观选项作用于独立对话框。可按住拖动，拖拽右下角调整大小；点 × 可隐藏。",
+        "conversation_hint": "外观选项作用于独立对话框。选择“独立对话框”会显示可拖动的示例；拖拽右下角调整大小，点 × 可隐藏。",
         "conversation_placeholder": "对话内容会显示在这里。",
+        "conversation_preview_text": "独立对话框",
         "offline_notice": "⚠ 本地服务未连接（{base}）。设置会先保存在本地，等服务启动后生效。",
         "open_mirror": "打开网页控制台",
         "restart_admin": "🛡 以管理员身份重启",
@@ -761,10 +763,13 @@ class MiniSkydiveWindowsClient:
         if self.conversation_display_mode == "dialog":
             self._hide_reply()
             text = self._last_reply_text
-            if not text and show_placeholder:
-                text = self._t("conversation_placeholder")
             if text:
                 self._show_conversation_dialog(text, autofit=True)
+            elif show_placeholder:
+                if self._conv_visible and self._conv_text:
+                    self._draw_conversation_dialog(autofit=True)
+                else:
+                    self._show_conversation_dialog(self._t("conversation_placeholder"), autofit=True)
             elif self._conv_window is not None and self._conv_visible:
                 self._draw_conversation_dialog(autofit=False)
         else:
@@ -850,8 +855,8 @@ class MiniSkydiveWindowsClient:
         self._conv_visible = True
         self._conv_saved_geometry = (x, y, w, h)
 
-    def _show_conversation_dialog(self, text: str, *, autofit: bool = True) -> None:
-        if self.conversation_display_mode != "dialog":
+    def _show_conversation_dialog(self, text: str, *, autofit: bool = True, force: bool = False) -> None:
+        if not force and self.conversation_display_mode != "dialog":
             return
         self._ensure_conversation_window()
         self._conv_text = str(text or "").strip()
@@ -1484,7 +1489,28 @@ class MiniSkydiveWindowsClient:
         # --- Conversation text display ---
         conv_mode_var = tk.StringVar(value=self.conversation_display_mode)
         add_section(conversation_tab, t("conversation_mode"))
-        add_radio_row(conversation_tab, ((t("conversation_mode_main"), "main"), (t("conversation_mode_dialog"), "dialog")), conv_mode_var)
+        conv_mode_row = tk.Frame(conversation_tab, bg="#111622")
+        conv_mode_row.pack(fill="x", padx=sp(18))
+        conv_main_radio = tk.Radiobutton(
+            conv_mode_row,
+            text=t("conversation_mode_main"),
+            variable=conv_mode_var,
+            value="main",
+            bg="#111622",
+            fg="#F8FAFC",
+            selectcolor="#1E293B",
+        )
+        conv_main_radio.pack(side="left")
+        conv_dialog_radio = tk.Radiobutton(
+            conv_mode_row,
+            text=t("conversation_mode_dialog"),
+            variable=conv_mode_var,
+            value="dialog",
+            bg="#111622",
+            fg="#F8FAFC",
+            selectcolor="#1E293B",
+        )
+        conv_dialog_radio.pack(side="left", padx=sp(10))
 
         conv_text_color_var = tk.StringVar(value=self.conversation_text_color)
         conv_bg_color_var = tk.StringVar(value=self.conversation_bg_color)
@@ -1548,6 +1574,86 @@ class MiniSkydiveWindowsClient:
             wraplength=sp(540),
         ).pack(fill="x", padx=sp(18), pady=(sp(10), 0))
 
+        # Selecting the separate-dialog mode previews it immediately so its position
+        # and size can be chosen before Save & Apply.
+        preview_state: dict[str, Any] = {"active": False, "snapshot": None}
+
+        def _snapshot_conversation_state() -> dict[str, Any]:
+            return {
+                "text_color": self.conversation_text_color,
+                "bg_color": self.conversation_bg_color,
+                "bg_transparent": self.conversation_bg_transparent,
+                "stroke_color": self.conversation_stroke_color,
+                "stroke_width": self.conversation_stroke_width,
+                "font_size": self.conversation_font_size,
+                "dialog_visible": self._conv_visible,
+                "dialog_text": self._conv_text,
+            }
+
+        def _ensure_conversation_preview_snapshot() -> None:
+            if not preview_state["active"]:
+                preview_state["snapshot"] = _snapshot_conversation_state()
+                preview_state["active"] = True
+
+        def _apply_conversation_preview_style() -> None:
+            self.conversation_text_color = _safe_hex_color(conv_text_color_var.get(), self.conversation_text_color)
+            self.conversation_bg_color = _safe_hex_color(conv_bg_color_var.get(), self.conversation_bg_color)
+            self.conversation_bg_transparent = conv_bg_mode_var.get() == "1"
+            self.conversation_stroke_color = _safe_hex_color(conv_stroke_color_var.get(), self.conversation_stroke_color)
+            self.conversation_stroke_width = _clamp_int(conv_stroke_width_e.get(), self.conversation_stroke_width, 0, 6)
+            self.conversation_font_size = _clamp_int(conv_font_size_e.get(), self.conversation_font_size, 8, 72)
+
+        def _start_conversation_preview() -> None:
+            _ensure_conversation_preview_snapshot()
+            _apply_conversation_preview_style()
+            self._show_conversation_dialog(self._t("conversation_preview_text"), autofit=True, force=True)
+
+        def _on_conversation_mode_selected() -> None:
+            if conv_mode_var.get() == "dialog":
+                _start_conversation_preview()
+            else:
+                # Keep the original state until the dialog is closed without saving,
+                # so selecting In main bar can hide the sample immediately.
+                _ensure_conversation_preview_snapshot()
+                self._hide_conversation_dialog()
+
+        conv_main_radio.configure(command=_on_conversation_mode_selected)
+        conv_dialog_radio.configure(command=_on_conversation_mode_selected)
+
+        def _commit_conversation_preview() -> None:
+            preview_state["active"] = False
+            preview_state["snapshot"] = None
+
+        def _restore_conversation_preview() -> None:
+            if not preview_state["active"]:
+                return
+            snapshot = preview_state["snapshot"] or {}
+            preview_state["active"] = False
+            preview_state["snapshot"] = None
+            self.conversation_text_color = _safe_hex_color(snapshot.get("text_color"), "#F8FAFC")
+            self.conversation_bg_color = _safe_hex_color(snapshot.get("bg_color"), "#0F172A")
+            self.conversation_bg_transparent = bool(snapshot.get("bg_transparent", False))
+            self.conversation_stroke_color = _safe_hex_color(snapshot.get("stroke_color"), "#0B1220")
+            self.conversation_stroke_width = _clamp_int(snapshot.get("stroke_width"), 0, 0, 6)
+            self.conversation_font_size = _clamp_int(snapshot.get("font_size"), 16, 8, 72)
+            dialog_text = str(snapshot.get("dialog_text") or "")
+            if snapshot.get("dialog_visible") and dialog_text:
+                self._show_conversation_dialog(dialog_text, autofit=False, force=True)
+            else:
+                self._conv_text = dialog_text
+                self._hide_conversation_dialog()
+
+        def _on_settings_close() -> None:
+            _restore_conversation_preview()
+            win.destroy()
+
+        protocol = getattr(win, "protocol", None)
+        if callable(protocol):
+            try:
+                protocol("WM_DELETE_WINDOW", _on_settings_close)
+            except Exception:
+                pass
+
         status_notice_lbl = tk.Label(
             win,
             text="" if backend_reachable else t("offline_notice", base=http_base),
@@ -1561,6 +1667,7 @@ class MiniSkydiveWindowsClient:
         btn_row = tk.Frame(win, bg="#111622")
 
         def save_all() -> None:
+            _commit_conversation_preview()
             clean_url = _clean_ascii_field(url_e.get())
             clean_model = _clean_ascii_field(mod_e.get())
             clean_key = _clean_ascii_field(key_e.get())
@@ -1633,7 +1740,7 @@ class MiniSkydiveWindowsClient:
         if sys.platform == "win32" and not is_windows_admin_or_high_integrity():
             tk.Button(btn_row, text=t("restart_admin"), command=_restart_as_admin, bg="#334155", fg="#FDE047", relief="flat", padx=sp(10), pady=sp(5)).pack(side="left", padx=(sp(8), 0))
         tk.Button(btn_row, text=t("save"), command=save_all, bg="#0284C7", fg="#FFFFFF", relief="flat", font=("Segoe UI", 9, "bold"), padx=sp(14), pady=sp(5)).pack(side="right")
-        tk.Button(btn_row, text=t("close"), command=win.destroy, bg="#1E293B", fg="#CBD5E1", relief="flat", padx=sp(10), pady=sp(5)).pack(side="right", padx=(0, sp(8)))
+        tk.Button(btn_row, text=t("close"), command=_on_settings_close, bg="#1E293B", fg="#CBD5E1", relief="flat", padx=sp(10), pady=sp(5)).pack(side="right", padx=(0, sp(8)))
 
         # Keep the tabbed content expandable while the status and action buttons stay
         # pinned to the bottom of the dialog.

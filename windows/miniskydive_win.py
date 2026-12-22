@@ -1320,6 +1320,11 @@ class MiniSkydiveWindowsClient:
         win.attributes("-topmost", True)
         if callable(getattr(win, "resizable", None)):
             win.resizable(True, True)
+        # Build and measure the tabbed dialog while it is hidden, then show it once
+        # fully laid out. This avoids a visible reflow on every tab measurement.
+        withdraw = getattr(win, "withdraw", None)
+        if callable(withdraw):
+            withdraw()
 
         def add_field(parent: Any, label_txt: str, initial: str, *, secret: bool = False) -> Any:
             tk.Label(parent, text=label_txt, fg="#94A3B8", bg="#111622", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x", padx=sp(18), pady=(sp(10), sp(2)))
@@ -1773,6 +1778,9 @@ class MiniSkydiveWindowsClient:
                 min(dlg_w, max(sp(560), max_req_w + sp(24))),
                 min(dlg_h, max(sp(420), max_req_h + sp(20))),
             )
+        deiconify = getattr(win, "deiconify", None)
+        if callable(deiconify):
+            deiconify()
         if callable(getattr(win, "lift", None)):
             win.lift()
 

@@ -90,6 +90,10 @@ Imported from the Gitee iteration commit `4a3cc1a` and synced to GitHub only:
   labeled `独立对话框` / `Separate dialog`, so its position and size can be chosen before
   saving. Selecting **In main bar** hides the sample; closing the settings without saving
   restores the previous state, while saving keeps the sample text when there is no reply yet.
+- The settings dialog is now built and measured while withdrawn and shown once fully laid
+  out. This removes the repeated visible reflow/Tk layout passes on open and substantially
+  reduces the perceived opening lag (about 1.0–1.5 s down to roughly 0.35–0.55 s on the
+  development machine; the local `/v1/config` and `/v1/device` GETs were only a few ms).
 - All settings are local to the Windows client; the overlay captions are unchanged.
 
 ## Not included / local-only

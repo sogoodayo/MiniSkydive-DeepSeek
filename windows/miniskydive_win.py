@@ -2001,9 +2001,7 @@ class MiniSkydiveWindowsClient:
                 self._apply_ink(payload)
             elif kind == "say":
                 say_text = str(payload)
-                if say_text.startswith("🎙"):
-                    self._show_caption(say_text, 7000)
-                else:
+                if not say_text.startswith("🎙"):
                     self._last_reply_text = say_text
                     if self.conversation_display_mode == "dialog":
                         # Assistant replies go only to the selected conversation display;

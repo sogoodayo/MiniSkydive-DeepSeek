@@ -90,10 +90,10 @@ Imported from the Gitee iteration commit `4a3cc1a` and synced to GitHub only:
   labeled `独立对话框` / `Separate dialog`, so its position and size can be chosen before
   saving. Selecting **In main bar** hides the sample; closing the settings without saving
   restores the previous state, while saving keeps the sample text when there is no reply yet.
-- Assistant replies are no longer duplicated in the temporary full-screen caption box in
-  either display mode; they appear only in the chosen main-bar reply row or the separate
-  dialog. Transcripts (microphone captions), ink labels and the other overlay features
-  remain unchanged.
+- Assistant replies and live microphone transcriptions are no longer drawn in the temporary
+  full-screen caption box (the blue-bordered box). Replies appear only in the chosen
+  main-bar reply row or the separate dialog. Explicit ink `label`/`caption` annotations and
+  the other overlay features remain unchanged.
 - The separate dialog's corner controls (drag/close/resize) and their transparent-mode
   opaque hit patches are hidden until the pointer is over the dialog (or an active drag is
   in progress), then shown on hover; the dialog text itself remains visible.
@@ -101,7 +101,8 @@ Imported from the Gitee iteration commit `4a3cc1a` and synced to GitHub only:
   out. This removes the repeated visible reflow/Tk layout passes on open and substantially
   reduces the perceived opening lag (about 1.0–1.5 s down to roughly 0.35–0.55 s on the
   development machine; the local `/v1/config` and `/v1/device` GETs were only a few ms).
-- All settings are local to the Windows client; the overlay captions are unchanged.
+- All settings are local to the Windows client; overlay ink, the virtual cursor and explicit
+  label/caption annotations remain unchanged.
 
 ## Not included / local-only
 

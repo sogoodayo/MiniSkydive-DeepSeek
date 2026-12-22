@@ -760,9 +760,9 @@ class MiniSkydiveWindowsClient:
         self._layout_floating_bar(reposition=False)
 
     def _apply_conversation_display_settings(self, *, show_placeholder: bool = False) -> None:
+        self._clear_caption()
         if self.conversation_display_mode == "dialog":
             self._hide_reply()
-            self._clear_caption()
             text = self._last_reply_text
             if text:
                 self._show_conversation_dialog(text, autofit=True)
@@ -1977,12 +1977,11 @@ class MiniSkydiveWindowsClient:
                 else:
                     self._last_reply_text = say_text
                     if self.conversation_display_mode == "dialog":
-                        # The separate dialog is now the single reply display; do not
-                        # also draw the temporary overlay caption box for assistant replies.
+                        # Assistant replies go only to the selected conversation display;
+                        # do not also draw the temporary overlay caption box.
                         self._hide_reply()
                         self._show_conversation_dialog(say_text, autofit=True)
                     else:
-                        self._show_caption(say_text, 7000)
                         self._hide_conversation_dialog()
                         self._show_reply(say_text)
             elif kind == "ripple":
